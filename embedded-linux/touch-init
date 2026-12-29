@@ -1,0 +1,38 @@
+#!/bin/sh
+B=/bin/busybox
+$B mount -t proc proc /proc
+$B mount -t sysfs sys /sys
+$B mount -t devtmpfs dev /dev
+echo "KERNEL $($B uname -rm)"
+if [ -s /usr/lib/os-release ]; then $B grep PRETTY_NAME /usr/lib/os-release; fi
+if [ -s /etc/fstab ] && [ -s /etc/hostname ]; then
+    $B hostname "$($B cat /etc/hostname)"
+    echo "ROOTFS $($B hostname) SYSV_FSTAB"
+fi
+if $B grep -q 'nexus.axes=180' /proc/cmdline; then
+    : > /reverse-axes
+fi
+for mod in /mod*.ko; do [ -f "$mod" ] || break; $B insmod "$mod" || break; done
+$B sleep 1
+$B cat /proc/bus/input/devices
+fb=/sys/class/graphics/fb0
+if [ "$($B cat $fb/stride)" = 5120 ] && [ "$($B cat $fb/virtual_size)" = 1280,800 ] && [ "$($B cat $fb/bits_per_pixel)" = 32 ]; then
+    app=/touch
+    if $B grep -q 'nexus.controls=1' /proc/cmdline; then
+        app=/controls
+        $B cat /controls.raw > /dev/fb0
+    elif $B grep -q 'nexus.windows=1' /proc/cmdline; then
+        $B cat /windows.raw > /dev/fb0
+        /meter < /dev/ttyAMA0 &
+    else
+        $B cat /panel.raw > /dev/fb0
+    fi
+    for node in /sys/class/input/event*; do
+        if $B grep -iq 'touch' "$node/device/name"; then
+            echo "NEXUS_TOUCH $node"
+            "$app" < "/dev/input/${node##*/}"
+            echo "exit $?"
+        fi
+    done
+fi
+$B poweroff -f

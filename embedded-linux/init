@@ -1,0 +1,25 @@
+#!/bin/sh
+B=/bin/busybox
+$B mount -t proc proc /proc || exit 1
+$B mount -t sysfs sys /sys
+$B mount -t devtmpfs dev /dev
+echo "NEXUS_KERNEL $($B uname -rm)"
+mem=$($B awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)
+free=$($B awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+echo "NEXUS_RAM $mem $free"
+for mod in /mod*.ko; do
+    $B insmod "$mod" || break
+done
+$B sleep 1
+fb=/sys/class/graphics/fb0
+echo "NEXUS_FB $($B cat $fb/virtual_size) $($B cat $fb/bits_per_pixel) $($B cat $fb/stride)"
+if [ "$($B cat $fb/stride)" = 5120 ] && [ "$($B cat $fb/virtual_size)" = 1280,800 ]; then
+    $B cat /screen.raw > /dev/fb0 && echo NEXUS_READY
+    $B sleep 3
+else
+    $B cat /proc/modules
+    $B ls /sys/bus/virtio/devices
+    $B ls /mod*
+    $B dmesg | $B grep -Ei "drm|virtio"
+fi
+$B poweroff -f
